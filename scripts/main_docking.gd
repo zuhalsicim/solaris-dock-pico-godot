@@ -26,6 +26,7 @@ var ai_override_line: String = ""
 var ai_override_until: float = -1.0
 var capture_demo: bool = false
 var captured_shots: Dictionary = {}
+var post_dock_frames: int = 0
 
 # Spatial HUD labels
 var lbl_title: Label
@@ -255,9 +256,14 @@ func _read_pilot_inputs(rec: Dictionary) -> Dictionary:
 
 func _physics_process(delta: float) -> void:
 	sim_time += delta
-	var rec: Dictionary = physics.recommended_autopilot_input(mission_cfg)
-	var cmd: Dictionary = _read_pilot_inputs(rec)
-	var tel: Dictionary = physics.step(delta, cmd["thrust"], cmd["torque"], mission_cfg)
+	var sub_n: int = maxi(1, int(ceil(delta / 0.02)))
+	var sub_dt: float = delta / float(sub_n)
+	var rec: Dictionary = {}
+	var tel: Dictionary = {}
+	for _s in range(sub_n):
+		rec = physics.recommended_autopilot_input(mission_cfg)
+		var cmd: Dictionary = _read_pilot_inputs(rec)
+		tel = physics.step(sub_dt, cmd["thrust"], cmd["torque"], mission_cfg)
 
 	xr_origin.global_position = physics.rel_pos
 	xr_origin.global_basis = physics.attitude
@@ -306,8 +312,14 @@ func _maybe_capture_shots(tel: Dictionary) -> void:
 	elif not captured_shots.has("gate") and z_m < 9.0:
 		captured_shots["gate"] = true
 		_save_shot("02_final_gate.png")
-	elif not captured_shots.has("docked") and bool(tel.get("docked")):
-		captured_shots["docked"] = true
+	elif bool(tel.get("docked")):
+		post_dock_frames += 1
+		if post_dock_frames == 3 and not captured_shots.has("docked"):
+			captured_shots["docked"] = true
+			_save_shot("03_hard_capture.png")
+			get_tree().quit(0)
+	elif sim_time > 95.0:
+		print("[capture-demo] timeout z=", z_m, " docked=", tel.get("docked"), " grade=", tel.get("dock_grade"))
 		_save_shot("03_hard_capture.png")
 		get_tree().quit(0)
 
