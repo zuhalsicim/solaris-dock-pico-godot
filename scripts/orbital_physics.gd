@@ -149,8 +149,8 @@ func step(dt: float, thrust_body: Vector3, torque_body: Vector3, mission: Dictio
 		var dq := Quaternion(ang_vel / w_mag, w_mag * dt)
 		attitude = (attitude * Basis(dq)).orthonormalized()
 
-	# Check docking collar plane (z <= 0.35 m)
-	if rel_pos.z <= 0.35 and rel_pos.z >= -1.2:
+	# Check docking collar capture plane (z <= 1.65 m, cockpit stays cleanly outside the glowing collar)
+	if rel_pos.z <= 1.65 and rel_pos.z >= -0.5:
 		var lat_err: float = Vector2(rel_pos.x, rel_pos.y).length()
 		var closing: float = -rel_vel.z
 		var ang_err: float = alignment_error_deg()
@@ -162,7 +162,7 @@ func step(dt: float, thrust_body: Vector3, torque_body: Vector3, mission: Dictio
 				and ang_err <= float(mission.get("max_angle_deg", 6.5))
 			):
 				docked = true
-				rel_pos = Vector3(0.0, 0.0, 0.32)
+				rel_pos = Vector3(0.0, 0.0, 1.62)
 				rel_vel = Vector3.ZERO
 				ang_vel = Vector3.ZERO
 				var fuel_pct: float = fuel_kg / maxf(1.0, max_fuel_kg)
@@ -171,7 +171,7 @@ func step(dt: float, thrust_body: Vector3, torque_body: Vector3, mission: Dictio
 				dock_grade = "S-CLASS HARD CAPTURE" if dock_score >= 92 else ("A-CLASS NOMINAL DOCK" if dock_score >= 82 else "B-CLASS SOFT CAPTURE")
 			else:
 				# Elastic bumper rebound off docking collar
-				rel_pos.z = 0.42
+				rel_pos.z = 1.78
 				rel_vel.z = absf(rel_vel.z) * 0.45 + 0.12
 				rel_vel.x *= 0.7
 				rel_vel.y *= 0.7
@@ -189,7 +189,7 @@ func alignment_error_deg() -> float:
 
 func recommended_autopilot_input(mission: Dictionary) -> Dictionary:
 	# PD Clohessy-Wiltshire guidance law (computes optimal thrust & torque commands)
-	var dist_z: float = maxf(0.0, rel_pos.z - 0.32)
+	var dist_z: float = maxf(0.0, rel_pos.z - 1.60)
 	var desired_vz: float = -clampf(dist_z * 0.11, 0.10, 1.4)
 	if Vector2(rel_pos.x, rel_pos.y).length() > 1.2 and dist_z < 8.0:
 		desired_vz = 0.0  # Hold range until lateral corridor is centered
