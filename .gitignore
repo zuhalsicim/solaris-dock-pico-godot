@@ -1,3 +1,6 @@
 .godot/
+android/
+build/
+addons/godotopenxrvendors/.bin/
 *.import
 *.tmp
