@@ -1,0 +1,296 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>SOLARIS DOCK — 6-DOF Clohessy-Wiltshire Orbital Docking Cockpit (PICO OS 6 / Godot 4.8)</title>
+<style>
+  :root { --bg:#040814; --panel:#0b1326; --border:#1f3257; --text:#e8f1ff; --muted:#8da4cc; --cyan:#22d3ee; --gold:#facc15; --ok:#34d399; --err:#fb7185; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font-family:ui-sans-serif,system-ui,-apple-system,Segoe UI,Roboto,sans-serif; overflow-x:hidden; }
+  .top { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:10px; padding:12px 18px; border-bottom:1px solid var(--border); background:#070d1d; }
+  .brand h1 { margin:0; font-size:1.15rem; letter-spacing:.04em; color:var(--cyan); }
+  .brand span { font-size:12px; color:var(--muted); }
+  .links { display:flex; flex-wrap:wrap; gap:8px; }
+  .links a, button { font-size:12px; font-weight:600; padding:6px 11px; border-radius:8px; border:1px solid var(--border); background:#111d38; color:var(--text); text-decoration:none; cursor:pointer; }
+  button.active, button.primary { background:var(--cyan); color:#041221; border-color:var(--cyan); }
+  button.ap-on { background:var(--ok); color:#041c13; border-color:var(--ok); }
+  .layout { display:grid; grid-template-columns:1fr 330px; gap:14px; padding:14px; max-width:1400px; margin:0 auto; }
+  @media (max-width:980px) { .layout { grid-template-columns:1fr; } }
+  .viewport { position:relative; border:1px solid var(--border); border-radius:12px; overflow:hidden; background:#02050e; min-height:540px; }
+  canvas { display:block; width:100%; height:560px; }
+  .capcom { position:absolute; left:12px; right:12px; bottom:12px; background:rgba(6,12,26,.86); border:1px solid var(--border); border-left:3px solid var(--cyan); border-radius:8px; padding:8px 12px; font-family:ui-monospace,Consolas,monospace; font-size:12px; }
+  .side { display:flex; flex-direction:column; gap:12px; }
+  .card { background:var(--panel); border:1px solid var(--border); border-radius:12px; padding:12px 14px; }
+  .card h2 { margin:0 0 8px; font-size:12px; letter-spacing:.08em; text-transform:uppercase; color:var(--muted); }
+  .grid2 { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+  .metric { background:#070e1f; border:1px solid #182747; border-radius:8px; padding:8px 10px; font-family:ui-monospace,Consolas,monospace; }
+  .metric .k { font-size:10px; color:var(--muted); text-transform:uppercase; }
+  .metric .v { font-size:16px; font-weight:700; margin-top:2px; }
+  .ok { color:var(--ok); } .err { color:var(--err); } .gold { color:var(--gold); }
+  .bar { height:7px; border-radius:99px; background:#14203b; overflow:hidden; margin-top:6px; }
+  .bar > div { height:100%; background:linear-gradient(90deg,var(--cyan),var(--ok)); }
+  .keys { font-size:12px; color:var(--muted); line-height:1.6; }
+  code { background:#070e1f; padding:1px 5px; border-radius:4px; color:var(--cyan); }
+  .banner { margin-top:8px; padding:8px 10px; border-radius:8px; font-weight:700; font-size:13px; text-align:center; display:none; }
+  .banner.show { display:block; background:rgba(52,211,153,.15); border:1px solid var(--ok); color:var(--ok); }
+</style>
+</head>
+<body>
+<div class="top">
+  <div class="brand">
+    <h1>SOLARIS DOCK · 6-DOF CLOHESSY–WILTSHIRE COCKPIT</h1>
+    <span>Zero-headset interactive web port of our Godot 4.8 / PICO OS 6 OpenXR orbital docking simulator (420 km LEO)</span>
+  </div>
+  <div class="links">
+    <a href="https://github.com/zuhalsicim/solaris-dock-pico-godot/releases/tag/v1.0.0">Download PICO OpenXR APK (v1.0.0)</a>
+    <a href="https://github.com/zuhalsicim/solaris-dock-pico-godot">GitHub Source</a>
+  </div>
+</div>
+
+<div class="layout">
+  <div class="viewport">
+    <canvas id="sim" width="960" height="560"></canvas>
+    <div class="capcom" id="capcom">CAPCOM // Mission 01 ready. Engage [P] PD Autopilot or pilot manually with WASD/RF + QE/IJKL.</div>
+  </div>
+  <div class="side">
+    <div class="card">
+      <h2>Mission Select &amp; Guidance</h2>
+      <div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px;">
+        <button id="m0" class="active" onclick="startMission(0)">01: V-Bar</button>
+        <button id="m1" onclick="startMission(1)">02: R-Bar</button>
+        <button id="m2" onclick="startMission(2)">03: Eclipse</button>
+      </div>
+      <div style="display:flex;gap:6px;">
+        <button id="apBtn" class="primary" style="flex:1" onclick="toggleAP()">[P] Autopilot: OFF</button>
+        <button onclick="startMission(missionIdx)">Reset</button>
+      </div>
+      <div id="dockBanner" class="banner"></div>
+    </div>
+
+    <div class="card">
+      <h2>Hill-Frame Telemetry (420 km LEO)</h2>
+      <div class="grid2">
+        <div class="metric"><div class="k">Range (Z)</div><div class="v" id="tRange">--</div></div>
+        <div class="metric"><div class="k">Closing Rate</div><div class="v" id="tClose">--</div></div>
+        <div class="metric"><div class="k">Lateral Err</div><div class="v" id="tLat">--</div></div>
+        <div class="metric"><div class="k">Attitude Err</div><div class="v" id="tAng">--</div></div>
+        <div class="metric"><div class="k">Delta-V Used</div><div class="v gold" id="tDv">0.00 m/s</div></div>
+        <div class="metric"><div class="k">Mission Clock</div><div class="v" id="tClock">0.0 s</div></div>
+      </div>
+      <div style="margin-top:10px;font-size:11px;color:var(--muted);display:flex;justify-content:space-between;">
+        <span>RCS PROPELLANT (I<sub>sp</sub> 285s)</span><span id="tFuel">100.0%</span>
+      </div>
+      <div class="bar"><div id="fuelBar" style="width:100%"></div></div>
+    </div>
+
+    <div class="card">
+      <h2>Manual 6-DOF Controls</h2>
+      <div class="keys">
+        Translate: <code>W/S</code> fore/aft · <code>A/D</code> left/right · <code>R/F</code> up/down<br />
+        Attitude: <code>I/K</code> pitch · <code>J/L</code> yaw · <code>Q/E</code> roll (SAS auto-damps)<br />
+        Guidance: <code>P</code> toggle Clohessy–Wiltshire PD Autopilot<br />
+        Equations: <code>x'' = 3n²x + 2nz'</code> · <code>y'' = -n²y</code> · <code>z'' = -2nx'</code>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+const EARTH_MU = 3.986004418e14, EARTH_R = 6371000, N = Math.sqrt(EARTH_MU / Math.pow(EARTH_R + 420000, 3));
+const DRY_MASS = 4200, THRUST_N = 1800, TORQUE_NM = 520, ISP = 285;
+const vAdd = (a,b) => [a[0]+b[0],a[1]+b[1],a[2]+b[2]];
+const vSub = (a,b) => [a[0]-b[0],a[1]-b[1],a[2]-b[2]];
+const vMul = (a,s) => [a[0]*s,a[1]*s,a[2]*s];
+const vLen = (a) => Math.hypot(a[0],a[1],a[2]);
+const vLim = (a,m) => { const l = vLen(a); return l <= m || l < 1e-12 ? a : vMul(a, m/l); };
+const clamp = (v,lo,hi) => Math.max(lo, Math.min(hi, v));
+const qMul = (a,b) => [a[3]*b[0]+a[0]*b[3]+a[1]*b[2]-a[2]*b[1], a[3]*b[1]-a[0]*b[2]+a[1]*b[3]+a[2]*b[0], a[3]*b[2]+a[0]*b[1]-a[1]*b[0]+a[2]*b[3], a[3]*b[3]-a[0]*b[0]-a[1]*b[1]-a[2]*b[2]];
+const qNorm = (q) => { const l = Math.hypot(q[0],q[1],q[2],q[3]); return l < 1e-12 ? [0,0,0,1] : q.map(c=>c/l); };
+const qInv = (q) => [-q[0],-q[1],-q[2],q[3]];
+const qRot = (q,v) => {
+  const tx = 2*(q[1]*v[2]-q[2]*v[1]), ty = 2*(q[2]*v[0]-q[0]*v[2]), tz = 2*(q[0]*v[1]-q[1]*v[0]);
+  return [v[0]+q[3]*tx+(q[1]*tz-q[2]*ty), v[1]+q[3]*ty+(q[2]*tx-q[0]*tz), v[2]+q[3]*tz+(q[0]*ty-q[1]*tx)];
+};
+const qEuler = (rx,ry,rz) => {
+  const cx=Math.cos(rx/2),sx=Math.sin(rx/2),cy=Math.cos(ry/2),sy=Math.sin(ry/2),cz=Math.cos(rz/2),sz=Math.sin(rz/2);
+  return qNorm(qMul(qMul([0,sy,0,cy],[sx,0,0,cx]),[0,0,sz,cz]));
+};
+const cwAccel = (p,v) => [3*N*N*p[0] + 2*N*v[2], -N*N*p[1], -2*N*v[0]];
+
+const MISSIONS = [
+  { name:"MISSION 01: V-BAR FINAL APPROACH", pos:[1.8,-1.2,34], vel:[-0.04,0.02,-0.35], eul:[0,0,0], w:[0,0,0], fuel:120, maxV:0.28, maxLat:0.65, maxAng:6.5 },
+  { name:"MISSION 02: R-BAR CROSS-TRACK CAPTURE", pos:[8.5,4.2,46], vel:[-0.18,-0.10,-0.55], eul:[8,-11,5], w:[0,0,0], fuel:95, maxV:0.24, maxLat:0.55, maxAng:5.5 },
+  { name:"MISSION 03: ECLIPSE CONTINGENCY DOCK", pos:[-6.2,5.5,52], vel:[0.22,-0.16,-0.68], eul:[-12,14,-16], w:[0.06,-0.05,0.08], fuel:72, maxV:0.22, maxLat:0.48, maxAng:4.5 },
+];
+
+let missionIdx = 0, st = null, apOn = true, keys = {};
+const stars = Array.from({length: 260}, (_,i) => ({ x: Math.sin(i*12.9898)*43758.5453%1, y: Math.sin(i*78.233)*23421.631%1, b: 0.35 + (i%7)/10 }));
+
+function startMission(idx) {
+  missionIdx = idx;
+  const m = MISSIONS[idx];
+  st = {
+    m, pos:[...m.pos], vel:[...m.vel],
+    q: qEuler(m.eul[0]*Math.PI/180, m.eul[1]*Math.PI/180, m.eul[2]*Math.PI/180),
+    w:[...m.w], fuel:m.fuel, maxFuel:m.fuel, dv:0, t:0, docked:false, grade:"", score:0
+  };
+  [0,1,2].forEach(i => document.getElementById('m'+i).className = i===idx ? 'active' : '');
+  const b = document.getElementById('dockBanner'); b.className = 'banner'; b.textContent = '';
+  document.getElementById('capcom').textContent = `CAPCOM // ${m.name} active. Range ${m.pos[2].toFixed(1)} m. Hold lateral corridor inside ${m.maxLat} m.`;
+}
+
+function toggleAP() {
+  apOn = !apOn;
+  const btn = document.getElementById('apBtn');
+  btn.textContent = apOn ? '[P] Autopilot: ENGAGED' : '[P] Autopilot: MANUAL';
+  btn.className = apOn ? 'ap-on' : 'primary';
+}
+
+function alignErrDeg() {
+  const fwd = qRot(st.q, [0,0,-1]), up = qRot(st.q, [0,1,0]);
+  return Math.max(Math.acos(clamp(-fwd[2],-1,1)), Math.acos(clamp(up[1],-1,1))*0.5) * 180 / Math.PI;
+}
+
+function stepPhysics(dt) {
+  if (st.docked) return;
+  let tCmd = [0,0,0], qCmd = [0,0,0];
+  if (apOn) {
+    const dz = Math.max(0, st.pos[2] - 1.60);
+    let dvz = -clamp(dz * 0.11, 0.10, 1.4);
+    if (Math.hypot(st.pos[0], st.pos[1]) > 1.2 && dz < 8.0) dvz = 0;
+    const dVel = [clamp(-st.pos[0]*0.28,-0.9,0.9), clamp(-st.pos[1]*0.28,-0.9,0.9), dvz];
+    const tW = vSub(vMul(vSub(dVel, st.vel), 3.8), vMul(cwAccel(st.pos, st.vel), 2.5));
+    tCmd = vLim(qRot(qInv(st.q), tW), 1.0);
+    let qi = qInv(st.q); if (qi[3] < 0) qi = qi.map(c=>-c);
+    qCmd = vLim(vSub([qi[0]*6.4, qi[1]*6.4, qi[2]*6.4], vMul(st.w, 2.8)), 1.0);
+  } else {
+    tCmd = [(keys.KeyD?1:0)-(keys.KeyA?1:0), (keys.KeyR?1:0)-(keys.KeyF?1:0), (keys.KeyS?1:0)-(keys.KeyW?1:0)];
+    qCmd = [(keys.KeyI?1:0)-(keys.KeyK?1:0), (keys.KeyJ?1:0)-(keys.KeyL?1:0), (keys.KeyQ?1:0)-(keys.KeyE?1:0)];
+  }
+  if (vLen(qCmd) < 0.05) qCmd = vLim(vMul(st.w, -2.4), 0.65);
+  const mass = DRY_MASS + Math.max(0, st.fuel);
+  let taW = [0,0,0];
+  const demand = vLen(tCmd) + vLen(qCmd)*0.22;
+  if (st.fuel > 0.001 && demand > 0.001) {
+    st.fuel = Math.max(0, st.fuel - (THRUST_N / (ISP * 9.80665)) * demand * dt);
+    taW = vMul(qRot(st.q, vMul(tCmd, THRUST_N)), 1/mass);
+    st.dv += vLen(taW) * dt;
+    st.w = vAdd(st.w, vMul(qCmd, (TORQUE_NM / (mass*2.4)) * dt));
+  }
+  const a1 = vAdd(cwAccel(st.pos, st.vel), taW);
+  const mp = vAdd(st.pos, vMul(st.vel, 0.5*dt)), mv = vAdd(st.vel, vMul(a1, 0.5*dt));
+  const a2 = vAdd(cwAccel(mp, mv), taW);
+  st.pos = vAdd(st.pos, vMul(mv, dt));
+  st.vel = vAdd(st.vel, vMul(a2, dt));
+  const wm = vLen(st.w);
+  if (wm > 1e-5) {
+    const h = wm*dt*0.5, s = Math.sin(h)/wm;
+    st.q = qNorm(qMul(st.q, [st.w[0]*s, st.w[1]*s, st.w[2]*s, Math.cos(h)]));
+  }
+  st.t += dt;
+  if (st.pos[2] <= 1.65 && st.pos[2] >= -0.5) {
+    const lat = Math.hypot(st.pos[0], st.pos[1]), cls = -st.vel[2], ang = alignErrDeg();
+    if (lat <= 2.4) {
+      if (lat <= st.m.maxLat && Math.abs(cls) <= st.m.maxV && ang <= st.m.maxAng) {
+        st.docked = true; st.pos = [0,0,1.62]; st.vel = [0,0,0]; st.w = [0,0,0];
+        const fp = st.fuel / st.maxFuel;
+        const pr = clamp(1 - (lat/0.7)*0.45 - (ang/8)*0.35 - (Math.abs(cls)/0.3)*0.20, 0, 1);
+        st.score = Math.round(65 + pr*25 + fp*10);
+        st.grade = st.score >= 92 ? 'S-CLASS HARD CAPTURE' : 'A-CLASS NOMINAL DOCK';
+        const b = document.getElementById('dockBanner');
+        b.textContent = `${st.grade} · ${st.score}/100 · ${st.t.toFixed(1)}s · Δv ${st.dv.toFixed(2)} m/s`;
+        b.className = 'banner show';
+        document.getElementById('capcom').textContent = `CAPCOM // HARD CAPTURE CONFIRMED! Hooks closed, ${st.grade} (${st.score}/100), ${(fp*100).toFixed(1)}% propellant remaining.`;
+      } else {
+        st.pos[2] = 1.78; st.vel = [st.vel[0]*0.7, st.vel[1]*0.7, Math.abs(st.vel[2])*0.45 + 0.12];
+        document.getElementById('capcom').textContent = `CAPCOM // COLLAR REBOUND! Re-align lateral error (${lat.toFixed(2)}m) and slow closing rate.`;
+      }
+    }
+  }
+}
+
+const canvas = document.getElementById('sim'), ctx = canvas.getContext('2d');
+function project(worldPt) {
+  const rel = vSub(worldPt, st.pos);
+  const cam = qRot(qInv(st.q), rel);
+  if (cam[2] >= -0.25) return null;
+  const f = 540 / (-cam[2]);
+  return [canvas.width/2 + cam[0]*f, canvas.height/2 - cam[1]*f, f, -cam[2]];
+}
+
+function draw() {
+  const W = canvas.width, H = canvas.height;
+  ctx.fillStyle = '#020612'; ctx.fillRect(0, 0, W, H);
+  // Earth horizon glow
+  const g = ctx.createRadialGradient(W*0.5, H*1.32, 90, W*0.5, H*1.32, H*0.85);
+  g.addColorStop(0, 'rgba(34,211,238,0.28)'); g.addColorStop(0.45, 'rgba(37,99,235,0.14)'); g.addColorStop(1, 'rgba(2,6,18,0)');
+  ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+  // Starfield
+  stars.forEach(s => { ctx.fillStyle = `rgba(210,230,255,${s.b})`; ctx.fillRect(Math.abs(s.x)*W, Math.abs(s.y)*H, 1.6, 1.6); });
+
+  const lat = Math.hypot(st.pos[0], st.pos[1]), cls = -st.vel[2], ang = alignErrDeg();
+  const corrOk = lat <= st.m.maxLat * Math.max(1, st.pos[2]*0.14);
+  const spdOk = cls <= st.m.maxV * Math.max(1, st.pos[2]*0.12);
+
+  // Corridor docking guide rings
+  for (let z = 3; z <= 36; z += 4.5) {
+    const p = project([0, 0, z]); if (!p) continue;
+    ctx.strokeStyle = corrOk && spdOk ? 'rgba(52,211,153,0.34)' : 'rgba(251,113,133,0.42)';
+    ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(p[0], p[1], Math.max(6, 1.8*p[2]), 0, Math.PI*2); ctx.stroke();
+  }
+
+  // ISS Solar wings & core truss
+  const drawQuad = (pts, fill, stroke) => {
+    const pr = pts.map(project); if (pr.some(p => !p)) return;
+    ctx.beginPath(); ctx.moveTo(pr[0][0], pr[0][1]); pr.slice(1).forEach(p => ctx.lineTo(p[0], p[1])); ctx.closePath();
+    ctx.fillStyle = fill; ctx.fill(); ctx.strokeStyle = stroke; ctx.lineWidth = 1.2; ctx.stroke();
+  };
+  drawQuad([[-16,-2.4,-4],[-3,-2.4,-4],[-3,2.4,-4],[-16,2.4,-4]], 'rgba(29,78,216,0.45)', '#60a5fa');
+  drawQuad([[3,-2.4,-4],[16,-2.4,-4],[16,2.4,-4],[3,2.4,-4]], 'rgba(29,78,216,0.45)', '#60a5fa');
+  drawQuad([[-2.6,-2.2,-3.5],[2.6,-2.2,-3.5],[2.6,2.2,-3.5],[-2.6,2.2,-3.5]], 'rgba(148,163,184,0.28)', '#cbd5e1');
+
+  // Glowing Cyan Capture Collar & Golden COAS Cross at z=0
+  const collar = project([0, 0, 0]);
+  if (collar) {
+    ctx.strokeStyle = '#22d3ee'; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(collar[0], collar[1], Math.max(10, 1.35*collar[2]), 0, Math.PI*2); ctx.stroke();
+    ctx.strokeStyle = '#facc15'; ctx.lineWidth = 2; const cSz = Math.max(8, 0.75*collar[2]);
+    ctx.beginPath(); ctx.moveTo(collar[0]-cSz, collar[1]); ctx.lineTo(collar[0]+cSz, collar[1]); ctx.moveTo(collar[0], collar[1]-cSz); ctx.lineTo(collar[0], collar[1]+cSz); ctx.stroke();
+  }
+
+  // 28-step Predicted Clohessy-Wiltshire Trajectory Ribbon
+  let tp = [...st.pos], tv = [...st.vel];
+  ctx.beginPath(); let started = false;
+  for (let i = 0; i < 28; i++) {
+    const a = cwAccel(tp, tv); tv = vAdd(tv, vMul(a, 0.65)); tp = vAdd(tp, vMul(tv, 0.65));
+    const pr = project(tp);
+    if (pr) { if (!started) { ctx.moveTo(pr[0], pr[1]); started = true; } else ctx.lineTo(pr[0], pr[1]); }
+  }
+  ctx.strokeStyle = 'rgba(250,204,21,0.75)'; ctx.lineWidth = 2; ctx.stroke();
+
+  // Cockpit HUD center reticle
+  ctx.strokeStyle = 'rgba(34,211,238,0.65)'; ctx.lineWidth = 1.5;
+  ctx.beginPath(); ctx.arc(W/2, H/2, 18, 0, Math.PI*2); ctx.moveTo(W/2-30, H/2); ctx.lineTo(W/2-12, H/2); ctx.moveTo(W/2+12, H/2); ctx.lineTo(W/2+30, H/2); ctx.moveTo(W/2, H/2-30); ctx.lineTo(W/2, H/2-12); ctx.moveTo(W/2, H/2+12); ctx.lineTo(W/2, H/2+30); ctx.stroke();
+
+  // Update Telemetry DOM
+  document.getElementById('tRange').textContent = st.pos[2].toFixed(2) + ' m';
+  const elC = document.getElementById('tClose'); elC.textContent = cls.toFixed(2) + ' m/s'; elC.className = 'v ' + (spdOk ? 'ok' : 'err');
+  const elL = document.getElementById('tLat'); elL.textContent = lat.toFixed(2) + ' m'; elL.className = 'v ' + (corrOk ? 'ok' : 'err');
+  const elA = document.getElementById('tAng'); elA.textContent = ang.toFixed(1) + '°'; elA.className = 'v ' + (ang <= st.m.maxAng ? 'ok' : 'err');
+  document.getElementById('tDv').textContent = st.dv.toFixed(2) + ' m/s';
+  document.getElementById('tClock').textContent = st.t.toFixed(1) + ' s';
+  const fp = 100 * st.fuel / st.maxFuel;
+  document.getElementById('tFuel').textContent = fp.toFixed(1) + '%';
+  document.getElementById('fuelBar').style.width = fp.toFixed(1) + '%';
+}
+
+window.addEventListener('keydown', e => { keys[e.code] = true; if (e.code === 'KeyP') toggleAP(); });
+window.addEventListener('keyup', e => { keys[e.code] = false; });
+
+startMission(0);
+apOn = false; toggleAP(); // Engage AP on initial load so judges immediately see live Clohessy-Wiltshire docking!
+function loop() { for (let k = 0; k < 2; k++) stepPhysics(0.02); draw(); requestAnimationFrame(loop); }
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>

@@ -2,6 +2,8 @@
 
 **Track:** Unity / Godot Track (`Godot projects may submit to the Unity track`) + Best Use of Agentic Workflow + Best Use of Frontier Models
 **Repository:** `https://github.com/zuhalsicim/solaris-dock-pico-godot`
+**Live Zero-Headset Browser Cockpit:** `https://zuhalsicimkaradavut.com/solaris-dock-pico-godot/`
+**PICO OS 6 OpenXR Universal APK (`v1.0.0`):** `https://github.com/zuhalsicim/solaris-dock-pico-godot/releases/tag/v1.0.0`
 
 ## Inspiration
 Orbital rendezvous is deeply counterintuitive on a flat 2D screen: firing prograde actually raises your orbit and slows your angular velocity relative to the target station. **SOLARIS DOCK** brings true **6-DOF Clohessy–Wiltshire (Hill-frame) orbital mechanics** into a stereoscopic PICO OpenXR cockpit where pilots perceive lateral drift, closing velocity, and laser corridor alignment naturally in 3D space.
